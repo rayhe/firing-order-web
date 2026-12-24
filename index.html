@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Firing Order: twenty engines, simulated live</title>
+<meta name="description" content="Drive twenty engines in your browser. Every sound is simulated live, with no audio samples.">
+<meta name="theme-color" content="#0b0f16">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3 12.5A6.5 6.5 0 1 1 13 12.5' fill='none' stroke='%235fd787' stroke-width='3'/><path d='M8 9l3.5-3.5' stroke='%23ffaf00' stroke-width='2'/></svg>">
+<style>
+  :root {
+    --bg: #0b0f16; --panel: #131923; --cell: #262d39; --line: #2a3240;
+    --ink: #e8ebf0; --dim: #98a1b0;
+    --green: #5fd787; --amber: #ffaf00; --red: #ff4b3e; --blue: #0a62b4; --bank: #6fb7ff;
+    font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    font-variant-numeric: tabular-nums;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.45; min-height: 100dvh; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  a { color: inherit; }
+  h1, h2, p { margin: 0; }
+
+  .app { max-width: 1120px; margin: 0 auto; padding: 24px; display: grid; gap: 24px 40px; grid-template-columns: 252px minmax(0, 1fr); }
+  header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 16px; letter-spacing: .08em; text-transform: uppercase; }
+  header p, footer { color: var(--dim); }
+  footer { grid-column: 1 / -1; font-size: 13px; }
+
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list button { width: 100%; display: flex; gap: 12px; padding: 5px 10px; border: 0; background: none; text-align: left; color: #c3c9d3; }
+  .list button span { width: 2ch; text-align: right; color: var(--dim); }
+  .list button:hover { background: var(--panel); }
+  .list button[aria-current] { background: var(--blue); color: #fff; }
+  .list button[aria-current] span { color: #cfe4fa; }
+
+  .drive { display: grid; gap: 20px; align-content: start; }
+  .name { display: flex; align-items: center; gap: 12px; }
+  .name h2 { font-size: 26px; line-height: 1.15; letter-spacing: -.01em; }
+  .name p { color: var(--dim); margin-top: 4px; }
+  .name .words { flex: 1; min-width: 0; }
+  .name select { display: none; }
+
+  .dash { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 32px; align-items: center; }
+  .dial { position: relative; aspect-ratio: 1; }
+  .dial canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .middle { position: absolute; inset: 26%; display: grid; place-content: center; text-align: center; }
+  .rpm { font-size: 40px; font-weight: 700; line-height: 1; letter-spacing: -.03em; }
+  .middle small { color: var(--dim); font-size: 13px; }
+  .shift { height: 1.5em; font-weight: 700; color: var(--green); }
+  .shift.limit { color: var(--red); }
+  .go { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px 20px; border: 0; background: var(--green); color: #06210f; font-weight: 700; white-space: nowrap; }
+  .go:hover { background: #7be69c; }
+  .waiting .middle { visibility: hidden; }
+  body:not(.waiting) .go { display: none; }
+
+  .numbers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .big { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .big div { white-space: nowrap; }
+  .big b { font-size: 32px; line-height: 1; letter-spacing: -.03em; }
+  .big span, dt { color: var(--dim); }
+  dl { margin: 0; display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 32px; }
+  dd { margin: 0; grid-row: 2; white-space: nowrap; }
+  .g { position: relative; height: 14px; background: var(--cell); }
+  .g i { position: absolute; top: 0; bottom: 0; left: 50%; background: var(--green); }
+  .g i.back { background: var(--amber); }
+  .g::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+  #scope { width: 100%; height: 56px; display: block; }
+  .status { min-height: 1.45em; }
+
+  .controls { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 24px 32px; align-items: end; }
+  .feet { display: flex; gap: 12px; align-items: flex-end; }
+  .pedal { position: relative; overflow: hidden; border: 1px solid var(--line); background: var(--panel); padding: 0; width: 76px; height: 132px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .pedal i { position: absolute; inset: auto 0 0 0; height: 100%; transform: scaleY(0); transform-origin: bottom; background: var(--green); opacity: .85; }
+  .pedal.brake i { background: var(--red); } .pedal.clutch i { background: var(--bank); }
+  .pedal.clutch { width: 58px; }
+  .pedal span { position: relative; display: block; text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg); }
+  .shifter { display: grid; gap: 12px; }
+  .shifter button { width: 76px; height: 60px; }
+  kbd { font: inherit; font-size: 12px; color: var(--dim); }
+  .box { border: 1px solid var(--line); background: var(--panel); padding: 8px 12px; min-height: 40px; }
+  .box:hover { border-color: #46526a; }
+  .box[aria-pressed=true] { border-color: var(--green); color: var(--green); }
+  #record[aria-pressed=true] { border-color: var(--red); color: var(--red); }
+  .switches { display: flex; flex-wrap: wrap; gap: 8px; }
+  .volume { display: flex; align-items: center; gap: 10px; }
+  .volume input { width: 120px; accent-color: var(--green); }
+
+  @media (max-width: 860px) {
+    .app { grid-template-columns: minmax(0, 1fr); padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); gap: 16px; }
+    nav { display: none; }
+    .name select { display: block; flex: 1; min-width: 0; height: 44px; padding: 0 8px; background: var(--panel); border: 1px solid var(--line); font-weight: 700; }
+    .name { flex-wrap: wrap; gap: 8px; }
+    .name h2 { display: none; }
+    .name .words { order: 9; flex: 0 0 100%; }
+    .name .words p { margin: 0; }
+    .drive { gap: 14px; }
+  }
+  @media (max-width: 620px) {
+    header p { display: none; }
+    .dash { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .dial { width: min(100%, 38dvh, 300px); margin: 0 auto; }
+    .rpm { font-size: 32px; }
+    #scope { height: 36px; }
+    .numbers { gap: 10px; }
+    .big b { font-size: 28px; }
+    dl { justify-content: space-between; gap: 0 12px; font-size: 13px; }
+    .controls { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .feet { order: -1; }
+    .feet .pedal { flex: 1; width: auto; }
+    .feet .clutch { flex: .6; }
+    .feet .gas { order: 3; }
+    .shifter { order: 2; }
+    .shifter button { width: 60px; }
+  }
+  @media (pointer: coarse) { .box { min-height: 44px; } }
+  @media (max-width: 860px) and (pointer: coarse) { kbd { display: none; } }
+</style>
+</head>
+<body class="waiting">
+<main class="app">
+  <header>
+    <h1>Firing Order</h1>
+    <p>simulated live in your browser, no samples</p>
+  </header>
+
+  <nav aria-label="Engines"><ol class="list" id="list"></ol></nav>
+
+  <section class="drive" aria-label="Dashboard">
+    <div class="name">
+      <button class="box" id="previous" aria-label="Previous engine">&larr;</button>
+      <select id="pick" aria-label="Engine"></select>
+      <div class="words"><h2 id="name"></h2><p id="blurb"></p></div>
+      <button class="box" id="next" aria-label="Next engine">&rarr;</button>
+    </div>
+
+    <div class="dash">
+      <div class="dial">
+        <canvas id="dial" role="img" aria-label="Rev counter, with the angle at which each cylinder fires marked inside"></canvas>
+        <div class="middle"><div class="shift" id="shift"></div><div class="rpm" id="rpm">0</div><small>rpm</small></div>
+        <button class="go" id="go">Start the engine</button>
+      </div>
+      <div class="numbers">
+        <div class="big">
+          <div><span>gear </span><b id="gear">N</b></div>
+          <div><b id="kmh">0</b><span> km/h</span></div>
+          <div><b id="force">0.00</b><span> g</span></div>
+        </div>
+        <div class="g" aria-hidden="true"><i id="g"></i></div>
+        <dl>
+          <dt>power</dt><dd id="kw">0 kW</dd>
+          <dt>torque</dt><dd id="nm">0 Nm</dd>
+          <dt>manifold</dt><dd id="map">1.01 bar</dd>
+        </dl>
+        <canvas id="scope" aria-hidden="true"></canvas>
+        <p class="status" id="status" role="status">Sound on, not too loud at first.</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="feet">
+        <button class="pedal clutch" data-pedal="clutch"><i></i><span>clutch<br><kbd>V</kbd></span></button>
+        <button class="pedal brake" data-pedal="brake"><i></i><span>brake<br><kbd>S &darr;</kbd></span></button>
+        <button class="pedal gas" data-pedal="throttle"><i></i><span>gas<br><kbd>W &uarr;</kbd></span></button>
+        <div class="shifter">
+          <button class="box" id="up" aria-label="Gear up">&#9650; <kbd>X</kbd></button>
+          <button class="box" id="down" aria-label="Gear down">&#9660; <kbd>Z</kbd></button>
+        </div>
+      </div>
+      <div class="switches">
+        <button class="box" id="ignition" aria-pressed="false">Ignition <kbd>E</kbd></button>
+        <button class="box" id="automatic" aria-pressed="false">Automatic <kbd>G</kbd></button>
+        <button class="box" id="traction" aria-pressed="true">Traction control <kbd>T</kbd></button>
+        <button class="box" id="auto" aria-pressed="false">Drive itself <kbd>A</kbd></button>
+        <button class="box" id="mic">Mic: <span id="micName">Outside</span> <kbd>C</kbd></button>
+        <button class="box" id="record" aria-pressed="false">Record <kbd>R</kbd></button>
+        <label class="box volume">Volume <input type="range" id="volume" min="0" max="1.5" step="0.05" value="0.8"></label>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    A JavaScript port of <a href="https://github.com/Meenic/firing-order">Firing Order</a> by Meenic.
+    <a href="https://github.com/rayhe/firing-order-web">Source, and how to use it on your own page</a>, MIT licence.
+    <kbd>Space blips the throttle, 0 to 9 hold it, arrow keys change engine, + and - change the volume.</kbd>
+  </footer>
+</main>
+
+<script type="module">
+import { FiringOrder, engines, microphones } from './firing-order.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let car = null, starting = null, current = 0;
+let scope = null, wave = null;
+let ringFired = 0;                                                              // cylinders that have burned since the last drawing
+const glow = new Float32Array(32);                                               // how brightly each cylinder's mark is lit
+let note = '', noteUntil = 0;
+const say = (text, seconds = 4) => { note = text; noteUntil = performance.now() + seconds * 1000; };
+
+// ---- starting up: browsers only allow sound after a click, tap or key ----------------------
+function wake() {
+  return starting ??= (async () => {
+    $('go').textContent = 'Starting…';
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';      // iPhones: play even with the ringer off
+    try {
+      const it = await FiringOrder.create({ engine: current });
+      it.volume = +$('volume').value;
+      it.onShiftRefused = (why) => { if (why === 'tooFast') say('Too fast for that gear: it would over-rev the engine'); };
+      it.onError = (e) => say(e.message, 60);
+      scope = it.context.createAnalyser(); scope.fftSize = 2048; wave = new Float32Array(scope.fftSize);
+      it.node.connect(scope);
+      it.onTelemetry = (t) => { ringFired |= t.fired; };
+      car = it; feet();
+      if (it.engine !== engines[current]) it.setEngine(current);
+      document.body.classList.remove('waiting');
+    } catch (e) {
+      starting = null; $('go').textContent = 'Start the engine';
+      $('status').textContent = `No sound: ${e.message}`;
+      throw e;
+    }
+  })();
+}
+const withCar = (use) => () => { wake().then(() => use(car), () => {}); };
+
+// ---- choosing an engine ---------------------------------------------------------------------
+engines.forEach((e, i) => {
+  const li = document.createElement('li'), b = document.createElement('button'), n = document.createElement('span');
+  n.textContent = i + 1; b.append(n, e.name); b.onclick = () => choose(i); li.append(b); $('list').append(li);
+  $('pick').add(new Option(`${i + 1}  ${e.name}`, i));
+});
+function choose(i) {
+  current = (i + engines.length) % engines.length;
+  const e = engines[current];
+  $('name').textContent = e.name; $('blurb').textContent = e.blurb; $('pick').value = current;
+  [...$('list').children].forEach((li, k) => li.firstChild.toggleAttribute('aria-current', k === current));
+  glow.fill(0); held = 0; feet();
+  car?.setEngine(current);
+}
+
+// ---- pedals: keys, mouse and several fingers at once -----------------------------------------
+const pressed = { throttle: new Map(), brake: new Map(), clutch: new Map() };   // who is pressing, and how hard
+const KEY_FORCE = { throttle: 1, brake: 0.85, clutch: 1 };
+let held = 0, blip = 0;                                                         // the 0-9 keys; the space bar
+
+// Straight to the engine, not from the drawing loop: browsers stop that when you switch tabs, and the gas would stick.
+function feet() {
+  if (!car) return;
+  const force = (p) => Math.max(0, ...pressed[p].values());
+  car.throttle = Math.max(force('throttle'), held, blip ? 0.85 : 0); car.brake = force('brake'); car.clutch = force('clutch');
+}
+function hold(amount) { held = amount; if (car) car.autoDrive = false; feet(); wake().catch(() => {}); }
+function doBlip() {
+  if (car) car.autoDrive = false;
+  clearTimeout(blip); blip = setTimeout(() => { blip = 0; feet(); }, 220);
+  feet(); wake().catch(() => {});
+}
+function press(pedal, who, force) {
+  if (force === null) pressed[pedal].delete(who);
+  else {
+    if (pedal !== 'clutch') { held = 0; if (car?.autoDrive) { car.autoDrive = false; say('You have the pedals'); } }
+    pressed[pedal].set(who, force); wake().catch(() => {});
+  }
+  feet();
+}
+const releaseAll = () => { for (const p of Object.values(pressed)) p.clear(); feet(); };
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+
+for (const el of document.querySelectorAll('.pedal')) {
+  const pedal = el.dataset.pedal;
+  const force = (e) => { const r = el.getBoundingClientRect(); return clamp(1.15 - (e.clientY - r.top) / r.height, 0.1, 1); };  // higher is harder
+  el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); press(pedal, e.pointerId, force(e)); });
+  el.addEventListener('pointermove', (e) => { if (pressed[pedal].has(e.pointerId)) { pressed[pedal].set(e.pointerId, force(e)); feet(); } });
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(end, (e) => press(pedal, e.pointerId, null));
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ---- keys -------------------------------------------------------------------------------------
+const PEDAL_KEYS = { w: 'throttle', arrowup: 'throttle', s: 'brake', arrowdown: 'brake', v: 'clutch' };
+const actions = {
+  x: withCar((c) => c.shiftUp()), z: withCar((c) => c.shiftDown()),
+  e: withCar((c) => c.toggleIgnition()),
+  g: withCar((c) => { c.automatic = !c.automatic; say(c.automatic ? 'Automatic gearbox: just use the gas and brake' : 'Manual gearbox: shift up and down yourself'); }),
+  t: withCar((c) => { c.traction = !c.traction; say(c.traction ? 'Traction control on' : 'Traction control off: expect wheelspin'); }),
+  a: withCar((c) => { c.autoDrive = !c.autoDrive; held = 0; feet(); }),
+  c: withCar((c) => { c.mic = (c.mic + 1) % microphones.length; }),
+  r: withCar(record),
+  arrowright: () => choose(current + 1), arrowleft: () => choose(current - 1),
+  '+': () => volume(+0.1), '=': () => volume(+0.1), '-': () => volume(-0.1),
+};
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('select, input')) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ' && e.target.matches('button:focus-visible')) return;            // let the keyboard work the buttons
+  if (PEDAL_KEYS[k]) { if (!e.repeat) press(PEDAL_KEYS[k], k, KEY_FORCE[PEDAL_KEYS[k]]); }
+  else if (k === ' ') { if (!e.repeat) doBlip(); }
+  else if (/^\d$/.test(k)) hold(k / 9);
+  else if (actions[k]) { if (!e.repeat || '+=-'.includes(k)) actions[k](); }
+  else return;
+  e.preventDefault();
+});
+addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); if (PEDAL_KEYS[k]) press(PEDAL_KEYS[k], k, null); });
+
+// ---- buttons ------------------------------------------------------------------------------------
+$('go').onclick = () => wake().catch(() => {});
+const buttons = { up: 'x', down: 'z', ignition: 'e', automatic: 'g', traction: 't', auto: 'a', mic: 'c', record: 'r', previous: 'arrowleft', next: 'arrowright' };
+for (const [id, key] of Object.entries(buttons)) $(id).onclick = () => actions[key]();
+$('pick').onchange = () => { choose(+$('pick').value); $('pick').blur(); };
+$('volume').oninput = () => { if (car) car.volume = +$('volume').value; };
+addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); });   // so that the space bar goes back to the throttle
+function volume(change) { $('volume').value = +$('volume').value + change; $('volume').oninput(); say(`Volume ${Math.round($('volume').value * 100)}%`, 1.5); }
+
+async function record(c) {
+  if (!c.recording) { c.startRecording(); say('Recording'); return; }
+  const url = URL.createObjectURL(await c.stopRecording());
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${c.engine.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.wav` });
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  say(`Saved ${a.download}`);
+}
+
+// ---- drawing --------------------------------------------------------------------------------------
+const css = getComputedStyle(document.documentElement), color = (n) => css.getPropertyValue(`--${n}`).trim();
+const C = Object.fromEntries(['cell', 'ink', 'dim', 'green', 'amber', 'red', 'bank'].map((n) => [n, color(n)]));
+function sized(canvas) {
+  const scale = devicePixelRatio || 1, w = Math.round(canvas.clientWidth * scale), h = Math.round(canvas.clientHeight * scale);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const g = canvas.getContext('2d'); g.setTransform(scale, 0, 0, scale, 0, 0); g.clearRect(0, 0, w, h);
+  return [g, canvas.clientWidth, canvas.clientHeight];
+}
+
+const CELLS = 54, FROM = Math.PI * 0.75, SWEEP = Math.PI * 1.5;
+function drawDial(t) {
+  const [g, size] = sized($('dial')), e = engines[current], r = size / 2;
+  g.translate(r, r);
+  // The rev counter: the 54 cells of the terminal version, bent into an arc.
+  const lit = t.rpm / (e.redline * 1.08) * CELLS, red = 1 / 1.08 - 0.03, step = SWEEP / CELLS;
+  g.lineWidth = r * 0.13;
+  for (let i = 0; i < CELLS; ++i) {
+    const u = (i + 0.5) / CELLS, a = FROM + i * step;
+    const hue = u > red ? C.red : (u > red - 0.18 ? C.amber : C.green);
+    g.beginPath(); g.arc(0, 0, r * 0.92, a + step * 0.12, a + step * 0.88);
+    g.strokeStyle = C.cell; g.globalAlpha = 1; g.stroke();
+    if (i < lit) { g.strokeStyle = hue; g.globalAlpha = clamp(lit - i, 0, 1); g.stroke(); }
+    else if (u > red) { g.strokeStyle = hue; g.globalAlpha = 0.28; g.stroke(); }
+  }
+  g.globalAlpha = 1; g.fillStyle = C.dim; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `${Math.max(10, r * 0.075)}px ${getComputedStyle(document.documentElement).fontFamily}`;
+  const every = [500, 1000, 2000, 4000].find((n) => e.redline / n <= 9) ?? 4000;
+  for (let n = 0; n <= e.redline * 1.08; n += every) {
+    const a = FROM + SWEEP * n / (e.redline * 1.08);
+    g.fillText(n / 1000, Math.cos(a) * r * 0.77, Math.sin(a) * r * 0.77);
+  }
+  // The firing order: one mark per cylinder, placed around one full engine cycle.
+  const cycle = e.kind === 'rotary' ? 1080 : (e.kind === 'twoStroke' ? 360 : 720), banks = Math.max(...e.cyl.map((c) => c.bank)) + 1;
+  g.lineWidth = 1; g.strokeStyle = C.cell; g.beginPath(); g.arc(0, 0, r * 0.60, 0, 7); g.stroke();
+  e.cyl.forEach((c, i) => {
+    glow[i] = t.fired & (1 << i) ? 1 : glow[i] * (calm ? 0.98 : 0.80);
+    const a = c.fireDeg / cycle * 2 * Math.PI - Math.PI / 2, hue = banks > 1 && c.bank >= banks / 2 ? C.bank : C.ink;
+    g.save(); g.rotate(a); g.fillStyle = hue;
+    g.globalAlpha = 0.22 + 0.78 * glow[i];
+    g.fillRect(r * 0.555, -r * 0.018, r * 0.09, r * 0.036);
+    g.restore();
+  });
+}
+function drawScope() {
+  const [g, w, h] = sized($('scope'));
+  g.strokeStyle = C.cell; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+  if (!scope) return;
+  scope.getFloatTimeDomainData(wave);
+  let from = 0; while (from < 700 && !(wave[from] <= 0 && wave[from + 1] > 0)) ++from;   // start on a rising edge, so it holds still
+  g.strokeStyle = C.green; g.lineWidth = 1.5; g.beginPath();
+  const n = wave.length - 700;
+  for (let i = 0; i < n; i += 2) g.lineTo(i / n * w, h / 2 - clamp(wave[from + i] * 1.4, -1, 1) * h / 2);
+  g.stroke();
+}
+
+const text = (id, s) => { const el = $(id); if (el.textContent !== s) el.textContent = s; };
+const press01 = (el, on) => { if (el.getAttribute('aria-pressed') !== String(on)) el.setAttribute('aria-pressed', on); };
+const REST = { rpm: 0, gear: 0, kmh: 0, g: 0, kw: 0, nm: 0, map: 1, throttle: 0, brake: 0, clutch: 0, slip: 0, fired: 0, load: 0 };
+
+function status(t) {
+  if (!car) return null;
+  if (performance.now() < noteUntil) return note;
+  if (t.load > 0.9) return 'This device cannot keep up, so the sound may break up';
+  if (t.launch) return 'Launch control: let go of the brake';
+  if (Math.abs(t.slip) > 0.3 && t.kmh > 1) return t.slip > 0 ? 'Wheelspin' : 'Wheels locking';
+  if (t.traction) return 'Traction control';
+  if (t.clutchSlip) return 'Clutch slipping';
+  if (car.recording) return 'Recording';
+  return t.running ? 'Engine running' : 'Engine off';
+}
+
+function frame() {
+  const t = { ...(car?.telemetry ?? REST), fired: ringFired }, e = engines[current];
+  ringFired = 0;
+  drawDial(t); drawScope();
+  text('rpm', t.rpm.toFixed(0));
+  const shiftNow = t.gear > 0 && t.gear < e.gears && t.rpm > e.redline * 0.93;
+  text('shift', t.limiter ? 'LIMIT' : shiftNow ? '▲ SHIFT' : ''); $('shift').classList.toggle('limit', !!t.limiter);
+  text('gear', e.propeller ? '-' : t.gear === 0 ? 'N' : String(t.gear));
+  text('kmh', t.kmh.toFixed(0)); text('kw', `${t.kw.toFixed(0)} kW`); text('nm', `${t.nm.toFixed(0)} Nm`); text('map', `${(t.map * 1.013).toFixed(2)} bar`);
+  text('force', (Math.abs(t.g) < 0.005 ? 0 : t.g).toFixed(2));
+  const pull = clamp(t.g / 1.6, -1, 1) * 50;                                     // full scale is 1.6 g
+  $('g').style.width = `${Math.abs(pull)}%`; $('g').style.left = `${50 + Math.min(0, pull)}%`; $('g').classList.toggle('back', pull < 0);
+  for (const el of document.querySelectorAll('.pedal')) el.firstChild.style.transform = `scaleY(${clamp(t[el.dataset.pedal], 0, 1)})`;
+  press01($('ignition'), !!t.running);
+  if (car) {
+    press01($('automatic'), car.automatic); press01($('traction'), car.traction); press01($('auto'), car.autoDrive); press01($('record'), car.recording);
+    text('micName', microphones[car.mic]);
+  }
+  const s = status(t); if (s) text('status', s);
+  requestAnimationFrame(frame);
+}
+choose(0);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

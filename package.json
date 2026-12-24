@@ -1,0 +1,21 @@
+{
+  "name": "firing-order-web",
+  "version": "1.0.0",
+  "description": "Twenty engines you can drive in the browser. Every sound is simulated live in an AudioWorklet, with no samples and no dependencies.",
+  "type": "module",
+  "main": "./firing-order.js",
+  "types": "./firing-order.d.ts",
+  "exports": {
+    ".": { "types": "./firing-order.d.ts", "default": "./firing-order.js" },
+    "./firing-order.js": "./firing-order.js"
+  },
+  "files": ["firing-order.js", "firing-order.d.ts"],
+  "scripts": {
+    "test": "node test/self-test.mjs"
+  },
+  "keywords": ["engine", "sound", "simulation", "physical-modelling", "web-audio", "audioworklet", "car", "procedural-audio"],
+  "homepage": "https://github.com/rayhe/firing-order-web#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/rayhe/firing-order-web.git" },
+  "bugs": "https://github.com/rayhe/firing-order-web/issues",
+  "license": "MIT"
+}
